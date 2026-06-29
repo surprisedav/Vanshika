@@ -36,7 +36,6 @@ body::after{content:'';position:fixed;inset:0;z-index:3;background-image:url("da
 .card{background:rgba(255,255,255,.72);backdrop-filter:blur(32px) saturate(1.6);-webkit-backdrop-filter:blur(32px) saturate(1.6);border:1px solid rgba(255,255,255,.55);border-radius:28px;padding:2.4rem 2rem;width:100%;max-width:370px;box-shadow:0 32px 64px rgba(90,20,40,.06),0 2px 0 rgba(255,255,255,.9) inset;display:flex;flex-direction:column;align-items:center;gap:1.1rem;max-height:82vh;overflow-y:auto;position:relative;}
 .card::before{content:'';position:absolute;inset:0;border-radius:28px;background:linear-gradient(135deg,rgba(255,255,255,.4) 0%,rgba(255,255,255,0) 60%);pointer-events:none;}
 
-/* ── FIX: Chapter labels — bolder, more visible ── */
 .chapter{
   font-family:'Jost',sans-serif;
   font-weight:600;
@@ -94,7 +93,7 @@ body::after{content:'';position:fixed;inset:0;z-index:3;background-image:url("da
 /* ════════════════════════════════
    STAGE 4 — IMMERSIVE GARDEN
    ════════════════════════════════ */
-#garden-world{position:absolute;inset:0;z-index:4;opacity:0;pointer-events:none;transition:opacity 1.5s ease;overflow:hidden;}
+#garden-world{position:fixed;inset:0;z-index:50;opacity:0;pointer-events:none;transition:opacity 1.5s ease;overflow:hidden;}
 #garden-world.on{opacity:1;pointer-events:all;}
 #garden-bg-canvas{position:absolute;inset:0;}
 #garden-fx-canvas{position:absolute;inset:0;pointer-events:none;}
@@ -112,7 +111,6 @@ body::after{content:'';position:fixed;inset:0;z-index:3;background-image:url("da
   box-shadow:0 24px 60px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.07);
   display:flex;flex-direction:column;align-items:center;gap:.65rem;
 }
-/* ── FIX: Garden card chapter label also bold ── */
 .gc{
   font-family:'Jost',sans-serif;
   font-weight:600;
@@ -181,18 +179,23 @@ body::after{content:'';position:fixed;inset:0;z-index:3;background-image:url("da
   </div>
 </div>
 
-<!-- ── FIX: garden-world is outside .wrap so it sits above screens but below finale ── -->
+<!-- Garden world sits at z-index:50 above .wrap (z-index:2) but below finale (z-index:1000) -->
 <div id="garden-world">
   <canvas id="garden-bg-canvas"></canvas>
   <canvas id="garden-fx-canvas"></canvas>
   <div id="garden-card">
-    <div class="steps" style="justify-content:center"><div class="step done"></div><div class="step done"></div><div class="step done"></div><div class="step curr"></div><div class="step"></div></div>
+    <div class="steps" style="justify-content:center">
+      <div class="step done"></div>
+      <div class="step done"></div>
+      <div class="step done"></div>
+      <div class="step curr"></div>
+      <div class="step"></div>
+    </div>
     <div class="gc">Chapter IV · Our Garden</div>
     <div class="gt">A Garden for You</div>
     <div class="gr"></div>
     <p class="gb">Every flower here blooms in your name,<br>Vanshika. ♡</p>
   </div>
-  <!-- FIX: button uses goToStage5() — bypasses the n===cur+1 guard -->
   <button class="btn on" id="garden-next" onclick="goToStage5(this)" style="position:absolute;bottom:2.2rem;z-index:20">To My Destiny →</button>
 </div>
 
@@ -245,11 +248,11 @@ body::after{content:'';position:fixed;inset:0;z-index:3;background-image:url("da
       </div>
       <div class="scratch-hint" id="scratch-hint">↑ rub to unveil</div>
     </div>
-    <!-- FIX: goTo(4,this) now correctly handled -->
     <button class="btn" id="btn-3" onclick="goTo(4, this)">Visit The Garden →</button>
   </div>
 
-  <div class="screen" id="stage-4"><!-- intentionally empty: garden-world overlays here --></div>
+  <!-- stage-4 is intentionally empty; garden-world overlays at a higher z-index -->
+  <div class="screen" id="stage-4"></div>
 
   <div class="screen" id="stage-5">
     <div class="steps"><div class="step done"></div><div class="step done"></div><div class="step done"></div><div class="step done"></div><div class="step curr"></div></div>
@@ -277,35 +280,66 @@ body::after{content:'';position:fixed;inset:0;z-index:3;background-image:url("da
 // ═══════════════════════════════════════════════════════════
 //  CORE SYSTEM
 // ═══════════════════════════════════════════════════════════
-const PC=document.getElementById('petal-canvas'),px=PC.getContext('2d');
-const SC=document.getElementById('star-canvas'),sx=SC.getContext('2d');
-let W=0,H=0;
-function resize(){
-  W=PC.width=SC.width=window.innerWidth;
-  H=PC.height=SC.height=window.innerHeight;
+const PC = document.getElementById('petal-canvas'), px = PC.getContext('2d');
+const SC = document.getElementById('star-canvas'),  sx = SC.getContext('2d');
+let W = 0, H = 0;
+
+function resize() {
+  W = PC.width = SC.width = window.innerWidth;
+  H = PC.height = SC.height = window.innerHeight;
   resizeGarden();
-  resizeMiniGarden();
+  // BUG FIX: only resize mini-garden when it has real dimensions
+  // (the canvas parent may be hidden; defer until stage 2 opens)
+  if (miniGardenActive) resizeMiniGarden();
 }
 
 // Falling petals
-const petals=Array.from({length:28},()=>({x:0,y:0,r:0,vy:0,vx:0,rot:0,rv:0,a:0,
-  init(rand){this.x=Math.random()*W;this.y=rand?Math.random()*H:-15;this.r=Math.random()*5+3;this.vy=Math.random()*.55+.3;this.vx=(Math.random()-.5)*.35;this.rot=Math.random()*Math.PI*2;this.rv=(Math.random()-.5)*.018;this.a=Math.random()*.3+.2;}
+const petals = Array.from({length: 28}, () => ({
+  x:0,y:0,r:0,vy:0,vx:0,rot:0,rv:0,a:0,
+  init(rand){
+    this.x = Math.random()*W; this.y = rand ? Math.random()*H : -15;
+    this.r = Math.random()*5+3; this.vy = Math.random()*.55+.3;
+    this.vx = (Math.random()-.5)*.35; this.rot = Math.random()*Math.PI*2;
+    this.rv = (Math.random()-.5)*.018; this.a = Math.random()*.3+.2;
+  }
 }));
-petals.forEach(p=>p.init(true));
+petals.forEach(p => p.init(true));
 
-let uStars=Array.from({length:90},()=>({
+let uStars = Array.from({length: 90}, () => ({
   x:0,y:0,s:0,a:0,da:0,rgb:'255,249,240',
-  reset(){this.x=Math.random()*W;this.y=Math.random()*H;this.s=Math.random()*1.8+.3;this.a=Math.random();this.da=Math.random()*.015+.004;}
+  reset(){
+    this.x = Math.random()*W; this.y = Math.random()*H;
+    this.s = Math.random()*1.8+.3; this.a = Math.random();
+    this.da = Math.random()*.015+.004;
+  }
 }));
-uStars.forEach(s=>s.reset());
+uStars.forEach(s => s.reset());
 
 let fw=[], fp=[], universeActive=false;
 let comets=[], planets=[];
 
-class FW{constructor(){this.x=Math.random()*W;this.y=H;this.tx=Math.random()*W;this.ty=Math.random()*H*.5;const a=Math.atan2(this.ty-this.y,this.tx-this.x);this.cos=Math.cos(a);this.sin=Math.sin(a);this.sp=6;}update(){this.x+=this.cos*this.sp;this.y+=this.sin*this.sp;return this.y>this.ty;}draw(){sx.beginPath();sx.arc(this.x,this.y,2,0,Math.PI*2);sx.fillStyle='#f49fb0';sx.fill();}}
-function explode(x,y){for(let i=0;i<28;i++){const a=Math.random()*Math.PI*2,sp=Math.random()*4+1;fp.push({x,y,a,sp,o:1,c:`hsl(${Math.random()*40+340},100%,72%)`,d:Math.random()*.018+.01});}}
+class FW {
+  constructor() {
+    this.x = Math.random()*W; this.y = H;
+    this.tx = Math.random()*W; this.ty = Math.random()*H*.5;
+    const a = Math.atan2(this.ty-this.y, this.tx-this.x);
+    this.cos = Math.cos(a); this.sin = Math.sin(a); this.sp = 6;
+  }
+  update(){ this.x+=this.cos*this.sp; this.y+=this.sin*this.sp; return this.y>this.ty; }
+  draw(){ sx.beginPath(); sx.arc(this.x,this.y,2,0,Math.PI*2); sx.fillStyle='#f49fb0'; sx.fill(); }
+}
+function explode(x,y){
+  for(let i=0;i<28;i++){
+    const a=Math.random()*Math.PI*2, sp=Math.random()*4+1;
+    fp.push({x,y,a,sp,o:1,c:`hsl(${Math.random()*40+340},100%,72%)`,d:Math.random()*.018+.01});
+  }
+}
 
-let tT;function showToast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),2400);}
+let tT;
+function showToast(m){
+  const t=document.getElementById('toast'); t.textContent=m; t.classList.add('on');
+  clearTimeout(tT); tT=setTimeout(()=>t.classList.remove('on'),2400);
+}
 
 function mainLoop(){
   if(!universeActive){
@@ -322,37 +356,29 @@ function mainLoop(){
     sx.fillStyle='rgba(8,5,24,.3)';
     sx.fillRect(0,0,W,H);
 
-    planets.forEach(p => {
-      let ppx = W * p.rx;
-      let ppy = H * p.ry;
-      let pr = Math.max(p.min, Math.min(p.max, W * p.rs));
-      sx.save();
-      sx.translate(ppx, ppy);
-      sx.rotate(p.ang);
-      const glow = sx.createRadialGradient(0, 0, pr * 0.8, 0, 0, pr * 1.5);
-      glow.addColorStop(0, p.glow + '0.5)');
-      glow.addColorStop(1, p.glow + '0)');
-      sx.beginPath(); sx.arc(0, 0, pr * 1.5, 0, Math.PI * 2);
-      sx.fillStyle = glow; sx.fill();
-      if (p.ring) {
-        sx.beginPath(); sx.ellipse(0, 0, pr * 2.2, pr * 0.5, 0, Math.PI, Math.PI * 2);
-        sx.strokeStyle = 'rgba(220, 200, 240, 0.35)'; sx.lineWidth = pr * 0.1; sx.stroke();
+    planets.forEach(p=>{
+      let ppx=W*p.rx, ppy=H*p.ry, pr=Math.max(p.min,Math.min(p.max,W*p.rs));
+      sx.save(); sx.translate(ppx,ppy); sx.rotate(p.ang);
+      const glow=sx.createRadialGradient(0,0,pr*0.8,0,0,pr*1.5);
+      glow.addColorStop(0,p.glow+'0.5)'); glow.addColorStop(1,p.glow+'0)');
+      sx.beginPath(); sx.arc(0,0,pr*1.5,0,Math.PI*2); sx.fillStyle=glow; sx.fill();
+      if(p.ring){
+        sx.beginPath(); sx.ellipse(0,0,pr*2.2,pr*0.5,0,Math.PI,Math.PI*2);
+        sx.strokeStyle='rgba(220,200,240,0.35)'; sx.lineWidth=pr*0.1; sx.stroke();
       }
-      const grad = sx.createLinearGradient(-pr, -pr, pr, pr);
-      grad.addColorStop(0, p.col1); grad.addColorStop(1, p.col2);
-      sx.beginPath(); sx.arc(0, 0, pr, 0, Math.PI * 2);
-      sx.fillStyle = grad; sx.fill();
-      const shadow = sx.createRadialGradient(pr*0.3, pr*0.3, 0, 0, 0, pr);
-      shadow.addColorStop(0, 'rgba(255,255,255,0.1)');
-      shadow.addColorStop(0.6, 'rgba(0,0,0,0.5)');
-      shadow.addColorStop(1, 'rgba(0,0,0,0.9)');
-      sx.beginPath(); sx.arc(0, 0, pr, 0, Math.PI * 2);
-      sx.fillStyle = shadow; sx.fill();
-      if (p.ring) {
-        sx.beginPath(); sx.ellipse(0, 0, pr * 2.2, pr * 0.5, 0, 0, Math.PI);
-        sx.strokeStyle = 'rgba(220, 200, 240, 0.6)'; sx.lineWidth = pr * 0.1; sx.stroke();
-        sx.beginPath(); sx.ellipse(0, 0, pr * 1.9, pr * 0.4, 0, 0, Math.PI);
-        sx.strokeStyle = 'rgba(200, 180, 240, 0.8)'; sx.lineWidth = pr * 0.03; sx.stroke();
+      const grad=sx.createLinearGradient(-pr,-pr,pr,pr);
+      grad.addColorStop(0,p.col1); grad.addColorStop(1,p.col2);
+      sx.beginPath(); sx.arc(0,0,pr,0,Math.PI*2); sx.fillStyle=grad; sx.fill();
+      const shadow=sx.createRadialGradient(pr*0.3,pr*0.3,0,0,0,pr);
+      shadow.addColorStop(0,'rgba(255,255,255,0.1)');
+      shadow.addColorStop(0.6,'rgba(0,0,0,0.5)');
+      shadow.addColorStop(1,'rgba(0,0,0,0.9)');
+      sx.beginPath(); sx.arc(0,0,pr,0,Math.PI*2); sx.fillStyle=shadow; sx.fill();
+      if(p.ring){
+        sx.beginPath(); sx.ellipse(0,0,pr*2.2,pr*0.5,0,0,Math.PI);
+        sx.strokeStyle='rgba(220,200,240,0.6)'; sx.lineWidth=pr*0.1; sx.stroke();
+        sx.beginPath(); sx.ellipse(0,0,pr*1.9,pr*0.4,0,0,Math.PI);
+        sx.strokeStyle='rgba(200,180,240,0.8)'; sx.lineWidth=pr*0.03; sx.stroke();
       }
       sx.restore();
     });
@@ -360,85 +386,110 @@ function mainLoop(){
     uStars.forEach(s=>{
       s.a+=s.da; if(s.a>1||s.a<0)s.da=-s.da;
       sx.beginPath(); sx.arc(s.x,s.y,s.s,0,Math.PI*2);
-      sx.fillStyle=`rgba(${s.rgb||'255,249,240'},${Math.max(0,s.a)})`; 
-      sx.fill();
+      sx.fillStyle=`rgba(${s.rgb||'255,249,240'},${Math.max(0,s.a)})`; sx.fill();
     });
 
-    comets.forEach(c => { c.update(); c.draw(sx); });
+    comets.forEach(c=>{c.update(); c.draw(sx);});
     fw=fw.filter(f=>{if(f.update()){f.draw();return true;}explode(f.x,f.y);return false;});
-    fp=fp.filter(p=>{p.sp*=.96;p.x+=Math.cos(p.a)*p.sp;p.y+=Math.sin(p.a)*p.sp+.15;p.o-=p.d;if(p.o<=0)return false;sx.beginPath();sx.arc(p.x,p.y,1.5,0,Math.PI*2);sx.fillStyle=p.c;sx.globalAlpha=p.o;sx.fill();sx.globalAlpha=1;return true;});
+    fp=fp.filter(p=>{
+      p.sp*=.96; p.x+=Math.cos(p.a)*p.sp; p.y+=Math.sin(p.a)*p.sp+.15; p.o-=p.d;
+      if(p.o<=0)return false;
+      sx.beginPath(); sx.arc(p.x,p.y,1.5,0,Math.PI*2);
+      sx.fillStyle=p.c; sx.globalAlpha=p.o; sx.fill(); sx.globalAlpha=1; return true;
+    });
     if(Math.random()<.025) fw.push(new FW());
   }
-  
+
   gardenLoop();
   miniGardenLoop();
   requestAnimationFrame(mainLoop);
 }
 
 // ═══════════════════════════════════════════════════════════
-//  FLOW — FIX: allow n===4 even though stage-4 screen is empty
+//  FLOW
 // ═══════════════════════════════════════════════════════════
 let cur = 1;
 let isTransitioning = false;
 
 function goTo(n, btnEl) {
   if (isTransitioning) return;
-  // Allow step-by-step progression only
   if (n !== cur + 1) return;
   isTransitioning = true;
-  
-  if(btnEl) {
+
+  if(btnEl){
     btnEl.innerHTML = "Opening... ♡";
     btnEl.style.opacity = "0.7";
     btnEl.style.transform = "scale(0.95)";
     btnEl.style.pointerEvents = "none";
   }
-  
+
   const prev = document.getElementById(`stage-${cur}`);
   prev.classList.add('out');
   document.getElementById(`bg${cur}`).classList.remove('on');
-  
-  setTimeout(() => {
+
+  setTimeout(()=>{
     prev.classList.remove('on','out');
     cur = n;
-    
+
     // stage-4 is the garden overlay — don't try to show an empty screen
-    if (n !== 4) {
+    if(n !== 4){
       document.getElementById(`stage-${n}`).classList.add('on');
     }
     document.getElementById(`bg${n}`).classList.add('on');
-    
-    if(n === 2) miniGardenActive = true; else miniGardenActive = false;
+
+    // BUG FIX: manage miniGardenActive cleanly
+    if(n === 2){
+      miniGardenActive = true;
+      // BUG FIX: now that stage-2 is visible, the canvas has real dimensions — init it
+      resizeMiniGarden();
+    } else {
+      miniGardenActive = false;
+    }
+
     if(n === 3) initScratch();
-    if(n === 4) document.getElementById('garden-world').classList.add('on');
-    if(n === 5) document.getElementById('garden-world').classList.remove('on');
-    
-    setTimeout(() => { isTransitioning = false; }, 1200);
-    
+
+    // BUG FIX: garden canvas was 0×0 because garden-world was hidden during resize.
+    // Re-init the garden the moment we show it.
+    if(n === 4){
+      const gw = document.getElementById('garden-world');
+      gw.classList.add('on');
+      gardenOn = true;
+      // Force full garden rebuild now that the element is visible & has real dimensions
+      resizeGarden();
+    }
+
+    if(n === 5){
+      document.getElementById('garden-world').classList.remove('on');
+      gardenOn = false;
+    }
+
+    setTimeout(()=>{ isTransitioning = false; }, 1200);
   }, 480);
 }
 
-// Called only from the garden-next button — jumps cur from 4 → 5
-function goToStage5(btnEl) {
-  if (isTransitioning) return;
+// Called from the garden-next button — jumps from stage 4 → 5
+function goToStage5(btnEl){
+  if(isTransitioning) return;
   isTransitioning = true;
 
-  if(btnEl) {
+  if(btnEl){
     btnEl.innerHTML = "Opening... ♡";
     btnEl.style.opacity = "0.7";
     btnEl.style.pointerEvents = "none";
   }
 
-  document.getElementById('garden-world').style.opacity = '0';
-  document.getElementById(`bg4`).classList.remove('on');
+  const gw = document.getElementById('garden-world');
+  gw.style.opacity = '0';
+  document.getElementById('bg4').classList.remove('on');
 
-  setTimeout(() => {
-    document.getElementById('garden-world').classList.remove('on');
-    document.getElementById('garden-world').style.opacity = '';
+  setTimeout(()=>{
+    gw.classList.remove('on');
+    gw.style.opacity = '';
+    gardenOn = false;
     cur = 5;
     document.getElementById('stage-5').classList.add('on');
     document.getElementById('bg5').classList.add('on');
-    setTimeout(() => { isTransitioning = false; }, 1200);
+    setTimeout(()=>{ isTransitioning = false; }, 1200);
   }, 900);
 }
 
@@ -448,86 +499,103 @@ function goToStage5(btnEl) {
 const LEVELS=[['10','💓','Warmth'],['28','💖','Affection'],['46','💘','Longing'],['66','💝','Devotion'],['82','❤️‍🔥','Deep Love'],['96','🌹','Completely Yours']];
 function onSlider(v){
   document.getElementById('love-slider').style.setProperty('--val',v+'%');
-  let e='💓',l='Warmth';for(const[t,em,lb]of LEVELS)if(v>=t){e=em;l=lb;}
+  let e='💓',l='Warmth';
+  for(const[t,em,lb]of LEVELS) if(v>=t){e=em;l=lb;}
   document.getElementById('dial-e').textContent=e;
   document.getElementById('dial-label').textContent=`${v}% · ${l}`;
   document.getElementById('dial-e').style.transform='scale(1.18)';
   setTimeout(()=>document.getElementById('dial-e').style.transform='',260);
-  if(v>=88)document.getElementById('btn-1').classList.add('on');
+  if(v>=88) document.getElementById('btn-1').classList.add('on');
 }
 
 function initScratch(){
   const c=document.getElementById('scratch-canvas');
-  const pw=c.parentElement.clientWidth,ph=c.parentElement.clientHeight;
-  c.width=pw;c.height=ph;const x=c.getContext('2d');
-  const g=x.createLinearGradient(0,0,pw,ph);g.addColorStop(0,'#c9973d');g.addColorStop(.5,'#e8b84b');g.addColorStop(1,'#a87828');
-  x.fillStyle=g;x.fillRect(0,0,pw,ph);x.fillStyle='rgba(255,255,255,.32)';x.font='500 10px Jost';x.textAlign='center';x.fillText('SCRATCH HERE',pw/2,ph/2+3);
+  const pw=c.parentElement.clientWidth, ph=c.parentElement.clientHeight;
+  c.width=pw; c.height=ph;
+  const x=c.getContext('2d');
+  const g=x.createLinearGradient(0,0,pw,ph);
+  g.addColorStop(0,'#c9973d'); g.addColorStop(.5,'#e8b84b'); g.addColorStop(1,'#a87828');
+  x.fillStyle=g; x.fillRect(0,0,pw,ph);
+  x.fillStyle='rgba(255,255,255,.32)'; x.font='500 10px Jost'; x.textAlign='center';
+  x.fillText('SCRATCH HERE',pw/2,ph/2+3);
   let drawing=false, erased=0, revealed=false;
   const scratch=e=>{
-    if(!drawing || revealed) return;
+    if(!drawing||revealed) return;
     e.preventDefault();
     const r=c.getBoundingClientRect();
     const cx=(e.touches?e.touches[0].clientX:e.clientX)-r.left;
     const cy=(e.touches?e.touches[0].clientY:e.clientY)-r.top;
     x.globalCompositeOperation='destination-out';
-    x.beginPath();x.arc(cx,cy,22,0,Math.PI*2);x.fill();
+    x.beginPath(); x.arc(cx,cy,22,0,Math.PI*2); x.fill();
     erased+=Math.PI*22*22;
-    if(erased>pw*ph*.48 && !revealed){
-      revealed = true;
-      c.style.opacity='0';
-      c.style.pointerEvents='none';
+    if(erased>pw*ph*.48&&!revealed){
+      revealed=true;
+      c.style.opacity='0'; c.style.pointerEvents='none';
       document.getElementById('scratch-hint').textContent='✦ revealed';
       document.getElementById('btn-3').classList.add('on');
     }
   };
-  c.addEventListener('mousedown',()=>drawing=true);c.addEventListener('mousemove',scratch);window.addEventListener('mouseup',()=>drawing=false);c.addEventListener('touchstart',()=>drawing=true,{passive:true});c.addEventListener('touchmove',scratch,{passive:false});window.addEventListener('touchend',()=>drawing=false);
+  c.addEventListener('mousedown',()=>drawing=true);
+  c.addEventListener('mousemove',scratch);
+  window.addEventListener('mouseup',()=>drawing=false);
+  c.addEventListener('touchstart',()=>drawing=true,{passive:true});
+  c.addEventListener('touchmove',scratch,{passive:false});
+  window.addEventListener('touchend',()=>drawing=false);
 }
 
-function revealRing(){document.getElementById('orb-area').style.display='none';document.getElementById('orb-hint').style.display='none';document.getElementById('prop-title').style.display='none';document.getElementById('prop-q').classList.add('on');setTimeout(()=>{document.getElementById('prop-msg').classList.add('on');document.getElementById('ans-btns').classList.add('on');},900);}
+function revealRing(){
+  document.getElementById('orb-area').style.display='none';
+  document.getElementById('orb-hint').style.display='none';
+  document.getElementById('prop-title').style.display='none';
+  document.getElementById('prop-q').classList.add('on');
+  setTimeout(()=>{
+    document.getElementById('prop-msg').classList.add('on');
+    document.getElementById('ans-btns').classList.add('on');
+  }, 900);
+}
 
 function launchUniverse(btn){
-  if(btn) { btn.innerHTML = "Forever. ♡"; btn.style.pointerEvents = "none"; }
-  
+  if(btn){ btn.innerHTML="Forever. ♡"; btn.style.pointerEvents="none"; }
+
   document.getElementById('app').style.opacity='0';
   document.getElementById('app').style.pointerEvents='none';
   for(let i=1;i<=5;i++) document.getElementById(`bg${i}`).classList.remove('on');
   document.getElementById('garden-world').classList.remove('on');
-  
-  uStars = Array.from({length: 300}, () => ({
-    x: Math.random() * W, y: Math.random() * H,
-    s: Math.random() * 1.5 + 0.5, a: Math.random(),
-    da: Math.random() * 0.01 + 0.005,
-    rgb: (Math.random() > 0.8) ? (Math.random() > 0.5 ? '180,210,255' : '255,190,210') : '255,249,240'
+
+  uStars=Array.from({length:300},()=>({
+    x:Math.random()*W, y:Math.random()*H,
+    s:Math.random()*1.5+0.5, a:Math.random(),
+    da:Math.random()*0.01+0.005,
+    rgb:(Math.random()>0.8)?(Math.random()>0.5?'180,210,255':'255,190,210'):'255,249,240'
   }));
 
-  comets = Array.from({length: 4}, () => {
-    let c = {
-      reset() {
-        this.x = Math.random() * W + W*0.3; this.y = -100;
-        this.vx = -Math.random() * 5 - 3; this.vy = Math.random() * 5 + 3;
-        this.len = Math.random() * 80 + 40; this.s = Math.random() * 1.5 + 1;
-        this.delay = Math.random() * 400;
+  comets=Array.from({length:4},()=>{
+    let c={
+      reset(){
+        this.x=Math.random()*W+W*0.3; this.y=-100;
+        this.vx=-Math.random()*5-3; this.vy=Math.random()*5+3;
+        this.len=Math.random()*80+40; this.s=Math.random()*1.5+1;
+        this.delay=Math.random()*400;
       },
-      update() { if (this.delay > 0) { this.delay--; return; } this.x += this.vx; this.y += this.vy; if (this.x < -100 || this.y > H + 100) this.reset(); },
-      draw(ctx) {
-        if (this.delay > 0) return;
-        const tailX = this.x - this.vx * (this.len/5);
-        const tailY = this.y - this.vy * (this.len/5);
-        const g = ctx.createLinearGradient(this.x, this.y, tailX, tailY);
-        g.addColorStop(0, 'rgba(255, 255, 255, 1)'); g.addColorStop(0.2, 'rgba(200, 220, 255, 0.8)'); g.addColorStop(1, 'rgba(200, 220, 255, 0)');
-        ctx.beginPath(); ctx.moveTo(this.x, this.y); ctx.lineTo(tailX, tailY);
-        ctx.lineWidth = this.s; ctx.lineCap = 'round'; ctx.strokeStyle = g; ctx.stroke();
-        ctx.beginPath(); ctx.arc(this.x, this.y, this.s * 1.5, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff'; ctx.fill();
+      update(){if(this.delay>0){this.delay--;return;}this.x+=this.vx;this.y+=this.vy;if(this.x<-100||this.y>H+100)this.reset();},
+      draw(ctx){
+        if(this.delay>0)return;
+        const tailX=this.x-this.vx*(this.len/5), tailY=this.y-this.vy*(this.len/5);
+        const g=ctx.createLinearGradient(this.x,this.y,tailX,tailY);
+        g.addColorStop(0,'rgba(255,255,255,1)'); g.addColorStop(0.2,'rgba(200,220,255,0.8)'); g.addColorStop(1,'rgba(200,220,255,0)');
+        ctx.beginPath(); ctx.moveTo(this.x,this.y); ctx.lineTo(tailX,tailY);
+        ctx.lineWidth=this.s; ctx.lineCap='round'; ctx.strokeStyle=g; ctx.stroke();
+        ctx.beginPath(); ctx.arc(this.x,this.y,this.s*1.5,0,Math.PI*2);
+        ctx.fillStyle='#ffffff'; ctx.fill();
       }
     };
-    c.reset(); c.delay = Math.random() * 200 + 50; return c;
+    c.reset(); c.delay=Math.random()*200+50; return c;
   });
 
-  planets = [
-    { rx: 0.85, ry: 0.25, rs: 0.15, min: 50, max: 100, col1: '#4a154b', col2: '#120b24', glow: 'rgba(74, 21, 75,', ring: true, ang: 0.2 },
-    { rx: 0.15, ry: 0.75, rs: 0.22, min: 70, max: 140, col1: '#1a305e', col2: '#080d1a', glow: 'rgba(26, 48, 94,', ring: false, ang: -0.4 },
-    { rx: 0.75, ry: 0.88, rs: 0.08, min: 25, max: 50, col1: '#6e2338', col2: '#1a0710', glow: 'rgba(110, 35, 56,', ring: false, ang: 0 }
+  planets=[
+    {rx:0.85,ry:0.25,rs:0.15,min:50,max:100,col1:'#4a154b',col2:'#120b24',glow:'rgba(74,21,75,',ring:true,ang:0.2},
+    {rx:0.15,ry:0.75,rs:0.22,min:70,max:140,col1:'#1a305e',col2:'#080d1a',glow:'rgba(26,48,94,',ring:false,ang:-0.4},
+    {rx:0.75,ry:0.88,rs:0.08,min:25,max:50,col1:'#6e2338',col2:'#1a0710',glow:'rgba(110,35,56,',ring:false,ang:0}
   ];
 
   universeActive=true;
@@ -536,55 +604,91 @@ function launchUniverse(btn){
 }
 
 // Drag
-let dragEl=null,dox=0,doy=0;
-function startDrag(e){dragEl=e.currentTarget;const cx=e.touches?e.touches[0].clientX:e.clientX,cy=e.touches?e.touches[0].clientY:e.clientY,r=dragEl.getBoundingClientRect();dox=cx-r.left;doy=cy-r.top;dragEl.style.animation='none';}
+let dragEl=null, dox=0, doy=0;
+function startDrag(e){
+  dragEl=e.currentTarget;
+  const cx=e.touches?e.touches[0].clientX:e.clientX, cy=e.touches?e.touches[0].clientY:e.clientY;
+  const r=dragEl.getBoundingClientRect(); dox=cx-r.left; doy=cy-r.top;
+  dragEl.style.animation='none';
+}
 window.addEventListener('mousemove',e=>{if(!dragEl)return;dragEl.style.left=(e.clientX-dox)+'px';dragEl.style.top=(e.clientY-doy)+'px';dragEl.style.right='auto';dragEl.style.bottom='auto';});
 window.addEventListener('touchmove',e=>{if(!dragEl)return;const t=e.touches[0];dragEl.style.left=(t.clientX-dox)+'px';dragEl.style.top=(t.clientY-doy)+'px';dragEl.style.right='auto';dragEl.style.bottom='auto';},{passive:true});
-window.addEventListener('mouseup',()=>dragEl=null);window.addEventListener('touchend',()=>dragEl=null);
+window.addEventListener('mouseup',()=>dragEl=null);
+window.addEventListener('touchend',()=>dragEl=null);
 
 
 // ═══════════════════════════════════════════════════════════
 //  STAGE 2: MINI GARDEN
+//  BUG FIX: miniGardenActive starts false; resizeMiniGarden
+//  is called only after stage-2 is visible (real dimensions).
 // ═══════════════════════════════════════════════════════════
-const MGC=document.getElementById('stage2-garden-canvas');
-let mgx, MW, MH, miniGardenActive=false, miniTime=0;
+const MGC = document.getElementById('stage2-garden-canvas');
+let mgx, MW=0, MH=0, miniGardenActive=false, miniTime=0;
 let mgFlowers=[], mgGrass=[], mgFireflies=[];
 
 function resizeMiniGarden(){
-  MW=MGC.width=MGC.parentElement.clientWidth;
-  MH=MGC.height=MGC.parentElement.clientHeight;
-  mgx=MGC.getContext('2d');
+  // BUG FIX: read the parent's actual rendered size
+  const box = MGC.parentElement.getBoundingClientRect();
+  MW = MGC.width  = Math.round(box.width)  || MGC.parentElement.offsetWidth  || 300;
+  MH = MGC.height = Math.round(box.height) || MGC.parentElement.offsetHeight || 150;
+  mgx = MGC.getContext('2d');
+
   mgGrass=[];
-  for(let i=0; i<120; i++){mgGrass.push({x:Math.random()*MW,y:MH*.65+Math.random()*MH*.35,h:6+Math.random()*12,phase:Math.random()*Math.PI*2,col:Math.random()>.5?'#4a9e4a':'#3a8a3a'});}
+  for(let i=0;i<120;i++){
+    mgGrass.push({x:Math.random()*MW,y:MH*.65+Math.random()*MH*.35,h:6+Math.random()*12,phase:Math.random()*Math.PI*2,col:Math.random()>.5?'#4a9e4a':'#3a8a3a'});
+  }
   mgFlowers=[];
   const cols=[['#f25070','#c01840'],['#ff6090','#d03060'],['#e83058','#a01030']];
-  for(let i=0; i<8; i++){mgFlowers.push({x:MW*.15+(MW*.7)*(i/7)+(Math.random()-.5)*20,y:MH*.7+(Math.random()-.5)*15,sc:0.35+Math.random()*0.2,col:cols[i%cols.length][0],shad:cols[i%cols.length][1],stemH:20+Math.random()*15,phase:Math.random()*Math.PI*2});}
+  for(let i=0;i<8;i++){
+    mgFlowers.push({x:MW*.15+(MW*.7)*(i/7)+(Math.random()-.5)*20,y:MH*.7+(Math.random()-.5)*15,sc:0.35+Math.random()*0.2,col:cols[i%cols.length][0],shad:cols[i%cols.length][1],stemH:20+Math.random()*15,phase:Math.random()*Math.PI*2});
+  }
   mgFireflies=[];
-  for(let i=0; i<8; i++){mgFireflies.push({x:Math.random()*MW,y:MH*.3+Math.random()*MH*.5,vx:(Math.random()-.5)*0.4,vy:(Math.random()-.5)*0.3,phase:Math.random()*Math.PI*2});}
+  for(let i=0;i<8;i++){
+    mgFireflies.push({x:Math.random()*MW,y:MH*.3+Math.random()*MH*.5,vx:(Math.random()-.5)*0.4,vy:(Math.random()-.5)*0.3,phase:Math.random()*Math.PI*2});
+  }
 }
 
 function miniGardenLoop(){
-  if(!miniGardenActive || !mgx) return;
+  if(!miniGardenActive||!mgx||MW===0||MH===0) return;
   miniTime++;
   let skyG=mgx.createLinearGradient(0,0,0,MH);
-  skyG.addColorStop(0,'#030a16');skyG.addColorStop(1,'#0e2240');
-  mgx.fillStyle=skyG;mgx.fillRect(0,0,MW,MH);
-  mgGrass.forEach(g=>{let sway=Math.sin(miniTime*0.03+g.phase)*3;mgx.beginPath();mgx.moveTo(g.x,g.y);mgx.quadraticCurveTo(g.x+sway*.5,g.y-g.h*.6,g.x+sway,g.y-g.h);mgx.strokeStyle=g.col;mgx.lineWidth=1;mgx.stroke();});
+  skyG.addColorStop(0,'#030a16'); skyG.addColorStop(1,'#0e2240');
+  mgx.fillStyle=skyG; mgx.fillRect(0,0,MW,MH);
+  mgGrass.forEach(g=>{
+    let sway=Math.sin(miniTime*0.03+g.phase)*3;
+    mgx.beginPath(); mgx.moveTo(g.x,g.y);
+    mgx.quadraticCurveTo(g.x+sway*.5,g.y-g.h*.6,g.x+sway,g.y-g.h);
+    mgx.strokeStyle=g.col; mgx.lineWidth=1; mgx.stroke();
+  });
   mgFlowers.forEach(f=>{
     let sway=Math.sin(miniTime*0.02+f.phase)*0.08;
-    mgx.save();mgx.translate(f.x,f.y);mgx.beginPath();mgx.moveTo(0,0);mgx.bezierCurveTo(sway*f.stemH,f.stemH*.5,0,f.stemH*.8,0,f.stemH);mgx.strokeStyle='#3a8c3a';mgx.lineWidth=1.5;mgx.stroke();mgx.restore();
+    mgx.save(); mgx.translate(f.x,f.y);
+    mgx.beginPath(); mgx.moveTo(0,0);
+    mgx.bezierCurveTo(sway*f.stemH,f.stemH*.5,0,f.stemH*.8,0,f.stemH);
+    mgx.strokeStyle='#3a8c3a'; mgx.lineWidth=1.5; mgx.stroke(); mgx.restore();
     drawRose(mgx,f.x+sway*f.stemH,f.y-f.stemH,f.sc,f.col,f.shad,'#ffd040',sway+(miniTime*0.001));
   });
-  mgFireflies.forEach(ff=>{ff.x+=ff.vx;ff.y+=ff.vy;if(ff.x<0||ff.x>MW)ff.vx*=-1;if(ff.y<0||ff.y>MH)ff.vy*=-1;let glow=0.3+0.7*Math.abs(Math.sin(miniTime*0.04+ff.phase));mgx.beginPath();mgx.arc(ff.x,ff.y,1.2,0,Math.PI*2);mgx.fillStyle=`rgba(235,215,60,${glow})`;mgx.fill();});
+  mgFireflies.forEach(ff=>{
+    ff.x+=ff.vx; ff.y+=ff.vy;
+    if(ff.x<0||ff.x>MW) ff.vx*=-1;
+    if(ff.y<0||ff.y>MH) ff.vy*=-1;
+    let glow=0.3+0.7*Math.abs(Math.sin(miniTime*0.04+ff.phase));
+    mgx.beginPath(); mgx.arc(ff.x,ff.y,1.2,0,Math.PI*2);
+    mgx.fillStyle=`rgba(235,215,60,${glow})`; mgx.fill();
+  });
 }
 
 
 // ═══════════════════════════════════════════════════════════
 //  THE GARDEN
+//  BUG FIX: gardenOn is now a plain variable toggled directly
+//  in goTo() / goToStage5() — no MutationObserver needed.
+//  resizeGarden() is called again inside goTo(4) once the
+//  element is visible so the canvas gets real dimensions.
 // ═══════════════════════════════════════════════════════════
-const GBC=document.getElementById('garden-bg-canvas');
-const GFC=document.getElementById('garden-fx-canvas');
-let gbx,gfx,GW=0,GH=0,gardenT=0;
+const GBC = document.getElementById('garden-bg-canvas');
+const GFC = document.getElementById('garden-fx-canvas');
+let gbx, gfx, GW=0, GH=0, gardenT=0;
 
 const PETAL_COLS=[
   ['#f25070','#c01840'],['#ff6090','#d03060'],['#e83058','#a01030'],
@@ -592,90 +696,179 @@ const PETAL_COLS=[
   ['#ff5088','#cc2058'],['#e04878','#a01848'],['#fc6898','#d03868'],
 ];
 let flowers=[], gStars=[], grass=[], fireflies=[], butterflies=[], airPetals=[];
-let horizonY,groundY,skyH;
+let horizonY, groundY, skyH;
 
-function calcGeometry(){horizonY=GH*.55;groundY=GH*.72;skyH=horizonY;}
-function buildStars(){gStars=Array.from({length:200},()=>({x:Math.random()*GW,y:Math.random()*horizonY*.92,s:Math.random()*1.5+.2,a:Math.random(),da:Math.random()*.01+.003}));}
+function calcGeometry(){ horizonY=GH*.55; groundY=GH*.72; skyH=horizonY; }
+function buildStars(){
+  gStars=Array.from({length:200},()=>({x:Math.random()*GW,y:Math.random()*horizonY*.92,s:Math.random()*1.5+.2,a:Math.random(),da:Math.random()*.01+.003}));
+}
 function buildFlowers(){
   flowers=[];
   const rows=[{y:.60,count:14,scBase:.22,scVar:.1,misty:true},{y:.70,count:11,scBase:.38,scVar:.14,misty:true},{y:.79,count:9,scBase:.60,scVar:.2,misty:false}];
-  rows.forEach(row=>{for(let i=0;i<row.count;i++){const t=(i+.5)/row.count;const col=PETAL_COLS[(i*3+Math.floor(row.y*10))%PETAL_COLS.length];flowers.push({x:GW*(t+((Math.random()-.5)*.05)),y:GH*row.y+(Math.random()-.5)*GH*.025,sc:row.scBase+Math.random()*row.scVar,col:col[0],shad:col[1],cen:Math.random()>.5?'#ffe066':'#ffd040',phase:Math.random()*Math.PI*2,amp:.008+Math.random()*.01,stemH:GH*(row.scBase*.22+.06)+Math.random()*GH*.04,misty:row.misty});}});
+  rows.forEach(row=>{
+    for(let i=0;i<row.count;i++){
+      const t=(i+.5)/row.count;
+      const col=PETAL_COLS[(i*3+Math.floor(row.y*10))%PETAL_COLS.length];
+      flowers.push({x:GW*(t+((Math.random()-.5)*.05)),y:GH*row.y+(Math.random()-.5)*GH*.025,sc:row.scBase+Math.random()*row.scVar,col:col[0],shad:col[1],cen:Math.random()>.5?'#ffe066':'#ffd040',phase:Math.random()*Math.PI*2,amp:.008+Math.random()*.01,stemH:GH*(row.scBase*.22+.06)+Math.random()*GH*.04,misty:row.misty});
+    }
+  });
 }
-function buildGrass(){grass=[];for(let i=0;i<300;i++){grass.push({x:Math.random()*GW,y:groundY+Math.random()*(GH-groundY)*.85,h:(8+Math.random()*22),w:.6+Math.random()*1.2,phase:Math.random()*Math.PI*2,amp:.014+Math.random()*.012,col:Math.random()>.5?'#4a9e4a':'#3a8a3a'});}}
-function buildFireflies(){fireflies=[];for(let i=0;i<28;i++){fireflies.push({x:Math.random()*GW,y:horizonY+Math.random()*(GH-horizonY)*.9,vx:(Math.random()-.5)*.5,vy:(Math.random()-.5)*.35,phase:Math.random()*Math.PI*2,sp:.02+Math.random()*.018,r:1.2+Math.random()*1.6});}}
-function buildButterflies(){const BCOLS=['#f25a8a','#a855c8','#f59e0b','#e74c3c'];butterflies=[];for(let i=0;i<8;i++){butterflies.push({x:Math.random()*GW,y:horizonY+Math.random()*(GH-horizonY)*.55,vx:(Math.random()>.5?1:-1)*(Math.random()*.5+.3),vy:(Math.random()-.5)*.25,col:BCOLS[i%BCOLS.length],phase:Math.random()*Math.PI*2,wPhase:Math.random()*Math.PI*2,ws:.14+Math.random()*.1,sc:.35+Math.random()*.5});}}
-function buildAirPetals(){airPetals=[];for(let i=0;i<18;i++){airPetals.push({x:Math.random()*GW,y:horizonY+Math.random()*(GH-horizonY),vx:(Math.random()-.5)*.4,vy:.3+Math.random()*.4,rot:Math.random()*Math.PI*2,rv:(Math.random()-.5)*.03,col:PETAL_COLS[i%PETAL_COLS.length][0],sc:.4+Math.random()*.6,a:.5+Math.random()*.4});}}
+function buildGrass(){
+  grass=[];
+  for(let i=0;i<300;i++){
+    grass.push({x:Math.random()*GW,y:groundY+Math.random()*(GH-groundY)*.85,h:(8+Math.random()*22),w:.6+Math.random()*1.2,phase:Math.random()*Math.PI*2,amp:.014+Math.random()*.012,col:Math.random()>.5?'#4a9e4a':'#3a8a3a'});
+  }
+}
+function buildFireflies(){
+  fireflies=[];
+  for(let i=0;i<28;i++){
+    fireflies.push({x:Math.random()*GW,y:horizonY+Math.random()*(GH-horizonY)*.9,vx:(Math.random()-.5)*.5,vy:(Math.random()-.5)*.35,phase:Math.random()*Math.PI*2,sp:.02+Math.random()*.018,r:1.2+Math.random()*1.6});
+  }
+}
+function buildButterflies(){
+  const BCOLS=['#f25a8a','#a855c8','#f59e0b','#e74c3c'];
+  butterflies=[];
+  for(let i=0;i<8;i++){
+    butterflies.push({x:Math.random()*GW,y:horizonY+Math.random()*(GH-horizonY)*.55,vx:(Math.random()>.5?1:-1)*(Math.random()*.5+.3),vy:(Math.random()-.5)*.25,col:BCOLS[i%BCOLS.length],phase:Math.random()*Math.PI*2,wPhase:Math.random()*Math.PI*2,ws:.14+Math.random()*.1,sc:.35+Math.random()*.5});
+  }
+}
+function buildAirPetals(){
+  airPetals=[];
+  for(let i=0;i<18;i++){
+    airPetals.push({x:Math.random()*GW,y:horizonY+Math.random()*(GH-horizonY),vx:(Math.random()-.5)*.4,vy:.3+Math.random()*.4,rot:Math.random()*Math.PI*2,rv:(Math.random()-.5)*.03,col:PETAL_COLS[i%PETAL_COLS.length][0],sc:.4+Math.random()*.6,a:.5+Math.random()*.4});
+  }
+}
 
 function resizeGarden(){
-  GW=GBC.width=GFC.width=window.innerWidth;
-  GH=GBC.height=GFC.height=window.innerHeight;
-  gbx=GBC.getContext('2d');gfx=GFC.getContext('2d');
+  GW = GBC.width  = GFC.width  = window.innerWidth;
+  GH = GBC.height = GFC.height = window.innerHeight;
+  gbx = GBC.getContext('2d');
+  gfx = GFC.getContext('2d');
   calcGeometry();
-  buildStars();buildFlowers();buildGrass();buildFireflies();buildButterflies();buildAirPetals();
+  buildStars(); buildFlowers(); buildGrass(); buildFireflies(); buildButterflies(); buildAirPetals();
   drawStaticBg();
 }
 
 function drawStaticBg(){
-  const ctx=gbx;ctx.clearRect(0,0,GW,GH);
+  const ctx=gbx; ctx.clearRect(0,0,GW,GH);
   const sky=ctx.createLinearGradient(0,0,0,horizonY*1.1);
-  sky.addColorStop(0,'#020815');sky.addColorStop(.35,'#071428');sky.addColorStop(.7,'#0d2040');sky.addColorStop(1,'#122840');
-  ctx.fillStyle=sky;ctx.fillRect(0,0,GW,GH);
-  const mx=GW*.76,my=GH*.14,mr=GW*.08;
-  const mg=ctx.createRadialGradient(mx,my,0,mx,my,mr*4);mg.addColorStop(0,'rgba(240,216,130,0.18)');mg.addColorStop(1,'rgba(240,216,130,0)');
-  ctx.fillStyle=mg;ctx.beginPath();ctx.arc(mx,my,mr*4,0,Math.PI*2);ctx.fill();
-  const md=ctx.createRadialGradient(mx-mr*.25,my-mr*.25,0,mx,my,mr);md.addColorStop(0,'#fffde8');md.addColorStop(1,'#c8a840');
-  ctx.fillStyle=md;ctx.beginPath();ctx.arc(mx,my,mr,0,Math.PI*2);ctx.fill();
+  sky.addColorStop(0,'#020815'); sky.addColorStop(.35,'#071428');
+  sky.addColorStop(.7,'#0d2040'); sky.addColorStop(1,'#122840');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,GW,GH);
+
+  const mx=GW*.76, my=GH*.14, mr=GW*.08;
+  const mg=ctx.createRadialGradient(mx,my,0,mx,my,mr*4);
+  mg.addColorStop(0,'rgba(240,216,130,0.18)'); mg.addColorStop(1,'rgba(240,216,130,0)');
+  ctx.fillStyle=mg; ctx.beginPath(); ctx.arc(mx,my,mr*4,0,Math.PI*2); ctx.fill();
+  const md=ctx.createRadialGradient(mx-mr*.25,my-mr*.25,0,mx,my,mr);
+  md.addColorStop(0,'#fffde8'); md.addColorStop(1,'#c8a840');
+  ctx.fillStyle=md; ctx.beginPath(); ctx.arc(mx,my,mr,0,Math.PI*2); ctx.fill();
+
   const hills=[
     {pts:[[0,.46],[.3,.42],[.48,.3],[.82,.28],[1,.36],[1,1],[0,1]],g:['#0e2215','#071510']},
     {pts:[[0,.52],[.28,.48],[.45,.36],[.8,.33],[1,.37],[1,1],[0,1]],g:['#163020','#0a1e10']},
     {pts:[[0,.58],[.25,.55],[.42,.44],[.75,.42],[1,.46],[1,1],[0,1]],g:['#1e4228','#102816']},
     {pts:[[0,.64],[.22,.62],[.4,.52],[.72,.50],[1,.54],[1,1],[0,1]],g:['#285e34','#163820']},
   ];
-  hills.forEach(h=>{const hg=ctx.createLinearGradient(0,0,0,GH);hg.addColorStop(0,h.g[0]);hg.addColorStop(1,h.g[1]);ctx.beginPath();h.pts.forEach(([x,y],i)=>{i?ctx.lineTo(x*GW,y*GH):ctx.moveTo(x*GW,y*GH);});ctx.closePath();ctx.fillStyle=hg;ctx.fill();});
-  const fg=ctx.createLinearGradient(0,groundY,0,GH);fg.addColorStop(0,'#3a7040');fg.addColorStop(1,'#1e4222');
-  ctx.fillStyle=fg;ctx.beginPath();ctx.moveTo(0,groundY);ctx.quadraticCurveTo(GW*.5,groundY-GH*.04,GW,groundY);ctx.lineTo(GW,GH);ctx.lineTo(0,GH);ctx.closePath();ctx.fill();
+  hills.forEach(h=>{
+    const hg=ctx.createLinearGradient(0,0,0,GH);
+    hg.addColorStop(0,h.g[0]); hg.addColorStop(1,h.g[1]);
+    ctx.beginPath(); h.pts.forEach(([x,y],i)=>{ i?ctx.lineTo(x*GW,y*GH):ctx.moveTo(x*GW,y*GH); });
+    ctx.closePath(); ctx.fillStyle=hg; ctx.fill();
+  });
+
+  const fg=ctx.createLinearGradient(0,groundY,0,GH);
+  fg.addColorStop(0,'#3a7040'); fg.addColorStop(1,'#1e4222');
+  ctx.fillStyle=fg; ctx.beginPath();
+  ctx.moveTo(0,groundY); ctx.quadraticCurveTo(GW*.5,groundY-GH*.04,GW,groundY);
+  ctx.lineTo(GW,GH); ctx.lineTo(0,GH); ctx.closePath(); ctx.fill();
 }
 
 function drawRose(ctx,x,y,sc,col,shad,cen,angle){
-  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
-  const R=16*sc;const n=8;
-  for(let i=0;i<n;i++){const a=Math.PI*2/n*i;const px2=Math.cos(a)*R*.85,py2=Math.sin(a)*R*.85;const g=ctx.createRadialGradient(px2*.4,py2*.4,0,px2,py2,R*.9);g.addColorStop(0,'rgba(255,255,255,.35)');g.addColorStop(.3,col);g.addColorStop(1,shad);ctx.beginPath();ctx.ellipse(px2,py2,R*.6,R*.4,a,0,Math.PI*2);ctx.fillStyle=g;ctx.fill();}
-  for(let i=0;i<n;i++){const a=Math.PI*2/n*i+Math.PI/n;const pr=R*.5;const px2=Math.cos(a)*pr*.6,py2=Math.sin(a)*pr*.6;ctx.beginPath();ctx.ellipse(px2,py2,R*.36,R*.25,a,0,Math.PI*2);ctx.fillStyle=col;ctx.globalAlpha=.75;ctx.fill();ctx.globalAlpha=1;}
-  const cg=ctx.createRadialGradient(0,0,0,0,0,R*.32);cg.addColorStop(0,'#fffce0');cg.addColorStop(1,cen);
-  ctx.beginPath();ctx.arc(0,0,R*.32,0,Math.PI*2);ctx.fillStyle=cg;ctx.fill();
+  ctx.save(); ctx.translate(x,y); ctx.rotate(angle);
+  const R=16*sc, n=8;
+  for(let i=0;i<n;i++){
+    const a=Math.PI*2/n*i;
+    const px2=Math.cos(a)*R*.85, py2=Math.sin(a)*R*.85;
+    const g=ctx.createRadialGradient(px2*.4,py2*.4,0,px2,py2,R*.9);
+    g.addColorStop(0,'rgba(255,255,255,.35)'); g.addColorStop(.3,col); g.addColorStop(1,shad);
+    ctx.beginPath(); ctx.ellipse(px2,py2,R*.6,R*.4,a,0,Math.PI*2); ctx.fillStyle=g; ctx.fill();
+  }
+  for(let i=0;i<n;i++){
+    const a=Math.PI*2/n*i+Math.PI/n, pr=R*.5;
+    const px2=Math.cos(a)*pr*.6, py2=Math.sin(a)*pr*.6;
+    ctx.beginPath(); ctx.ellipse(px2,py2,R*.36,R*.25,a,0,Math.PI*2);
+    ctx.fillStyle=col; ctx.globalAlpha=.75; ctx.fill(); ctx.globalAlpha=1;
+  }
+  const cg=ctx.createRadialGradient(0,0,0,0,0,R*.32);
+  cg.addColorStop(0,'#fffce0'); cg.addColorStop(1,cen);
+  ctx.beginPath(); ctx.arc(0,0,R*.32,0,Math.PI*2); ctx.fillStyle=cg; ctx.fill();
   ctx.restore();
 }
 
 function drawStem(ctx,x,y,sc,stemH,angle){
-  ctx.save();ctx.translate(x,y);
-  ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(Math.sin(angle)*stemH*.25,stemH*.35,Math.sin(angle)*stemH*.12,stemH*.7,0,stemH);
-  ctx.strokeStyle='#3a8c3a';ctx.lineWidth=2.5*sc;ctx.lineCap='round';ctx.stroke();
+  ctx.save(); ctx.translate(x,y);
+  ctx.beginPath(); ctx.moveTo(0,0);
+  ctx.bezierCurveTo(Math.sin(angle)*stemH*.25,stemH*.35,Math.sin(angle)*stemH*.12,stemH*.7,0,stemH);
+  ctx.strokeStyle='#3a8c3a'; ctx.lineWidth=2.5*sc; ctx.lineCap='round'; ctx.stroke();
   ctx.restore();
 }
 
-let gardenOn=false;
+// BUG FIX: gardenOn is now a plain variable (not driven by MutationObserver)
+let gardenOn = false;
+
 function gardenLoop(){
-  if(!gardenOn)return;
+  if(!gardenOn) return;
   gardenT++;
   gfx.clearRect(0,0,GW,GH);
-  gStars.forEach(s=>{s.a+=s.da;if(s.a>1||s.a<0)s.da=-s.da;gfx.beginPath();gfx.arc(s.x,s.y,s.s,0,Math.PI*2);gfx.fillStyle=`rgba(255,248,220,${Math.max(0,s.a)})`;gfx.fill();});
-  grass.forEach(g=>{const sway=Math.sin(gardenT*g.amp+g.phase)*5;gfx.beginPath();gfx.moveTo(g.x,g.y);gfx.quadraticCurveTo(g.x+sway*.6,g.y-g.h*.55,g.x+sway,g.y-g.h);gfx.strokeStyle=g.col;gfx.globalAlpha=.4;gfx.lineWidth=g.w;gfx.stroke();});
+  gStars.forEach(s=>{
+    s.a+=s.da; if(s.a>1||s.a<0)s.da=-s.da;
+    gfx.beginPath(); gfx.arc(s.x,s.y,s.s,0,Math.PI*2);
+    gfx.fillStyle=`rgba(255,248,220,${Math.max(0,s.a)})`; gfx.fill();
+  });
+  grass.forEach(g=>{
+    const sway=Math.sin(gardenT*g.amp+g.phase)*5;
+    gfx.beginPath(); gfx.moveTo(g.x,g.y);
+    gfx.quadraticCurveTo(g.x+sway*.6,g.y-g.h*.55,g.x+sway,g.y-g.h);
+    gfx.strokeStyle=g.col; gfx.globalAlpha=.4; gfx.lineWidth=g.w; gfx.stroke();
+  });
   gfx.globalAlpha=1;
   const sorted=[...flowers].sort((a,b)=>a.y-b.y);
-  sorted.forEach(f=>{const angle=Math.sin(gardenT*f.amp+f.phase)*.1;gfx.save();if(f.misty)gfx.globalAlpha=.55;drawStem(gfx,f.x,f.y,f.sc,f.stemH,angle);gfx.restore();});
-  sorted.forEach(f=>{const angle=Math.sin(gardenT*f.amp+f.phase)*.1;gfx.save();if(f.misty)gfx.globalAlpha=.5;drawRose(gfx,f.x,f.y-f.stemH,f.sc,f.col,f.shad,f.cen,angle+(gardenT*.0005));gfx.restore();});
-  let ctx;
-  butterflies.forEach(b=>{b.x+=b.vx;b.y+=b.vy+Math.sin(gardenT*.035+b.phase)*.4;if(b.x<20||b.x>GW-20)b.vx*=-1;b.wPhase+=b.ws;const wf=Math.abs(Math.sin(b.wPhase));const W2=16*b.sc,H2=10*b.sc;gfx.save();gfx.translate(b.x,b.y);gfx.globalAlpha=.82;gfx.save();gfx.scale(wf,1);ctx=gfx;ctx.beginPath();ctx.ellipse(-W2*.4,0,W2,H2,-.35,0,Math.PI*2);ctx.fillStyle=b.col;ctx.fill();gfx.restore();gfx.save();gfx.scale(-wf,1);ctx=gfx;ctx.beginPath();ctx.ellipse(-W2*.4,0,W2,H2,-.35,0,Math.PI*2);ctx.fillStyle=b.col;ctx.fill();gfx.restore();gfx.restore();});
-  fireflies.forEach(ff=>{ff.x+=ff.vx;ff.y+=ff.vy;if(ff.x<0||ff.x>GW)ff.x=ff.x<0?GW:0;const glow=.35+.65*Math.abs(Math.sin(gardenT*ff.sp+ff.phase));gfx.beginPath();gfx.arc(ff.x,ff.y,ff.r,0,Math.PI*2);gfx.fillStyle=`rgba(235,215,60,${glow})`;gfx.fill();});
+  sorted.forEach(f=>{
+    const angle=Math.sin(gardenT*f.amp+f.phase)*.1;
+    gfx.save(); if(f.misty)gfx.globalAlpha=.55;
+    drawStem(gfx,f.x,f.y,f.sc,f.stemH,angle); gfx.restore();
+  });
+  sorted.forEach(f=>{
+    const angle=Math.sin(gardenT*f.amp+f.phase)*.1;
+    gfx.save(); if(f.misty)gfx.globalAlpha=.5;
+    drawRose(gfx,f.x,f.y-f.stemH,f.sc,f.col,f.shad,f.cen,angle+(gardenT*.0005)); gfx.restore();
+  });
+  let ctx2;
+  butterflies.forEach(b=>{
+    b.x+=b.vx; b.y+=b.vy+Math.sin(gardenT*.035+b.phase)*.4;
+    if(b.x<20||b.x>GW-20) b.vx*=-1;
+    b.wPhase+=b.ws;
+    const wf=Math.abs(Math.sin(b.wPhase));
+    const BW=16*b.sc, BH=10*b.sc;
+    gfx.save(); gfx.translate(b.x,b.y); gfx.globalAlpha=.82;
+    gfx.save(); gfx.scale(wf,1); ctx2=gfx;
+    ctx2.beginPath(); ctx2.ellipse(-BW*.4,0,BW,BH,-.35,0,Math.PI*2); ctx2.fillStyle=b.col; ctx2.fill();
+    gfx.restore(); gfx.save(); gfx.scale(-wf,1); ctx2=gfx;
+    ctx2.beginPath(); ctx2.ellipse(-BW*.4,0,BW,BH,-.35,0,Math.PI*2); ctx2.fillStyle=b.col; ctx2.fill();
+    gfx.restore(); gfx.restore();
+  });
+  fireflies.forEach(ff=>{
+    ff.x+=ff.vx; ff.y+=ff.vy;
+    if(ff.x<0||ff.x>GW) ff.x=ff.x<0?GW:0;
+    const glow=.35+.65*Math.abs(Math.sin(gardenT*ff.sp+ff.phase));
+    gfx.beginPath(); gfx.arc(ff.x,ff.y,ff.r,0,Math.PI*2);
+    gfx.fillStyle=`rgba(235,215,60,${glow})`; gfx.fill();
+  });
 }
 
-window.addEventListener('resize',resize);
-const _gw=document.getElementById('garden-world');
-const observer=new MutationObserver(()=>{ gardenOn=_gw.classList.contains('on'); });
-observer.observe(_gw,{attributes:true,attributeFilter:['class']});
-
+window.addEventListener('resize', resize);
 resize();
-resizeMiniGarden();
 mainLoop();
 </script>
 </body>
